@@ -1750,7 +1750,7 @@ func TestOrchestrationDocsDurableArtifacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := string(raw)
-	want := "Durable stage artifacts live under `$AGENTBOX_HOME/orchestrator/<workflow-id>/`; a stage is not complete until its artifact exists and is non-empty, and a resumed flow re-renders the next stage spec from the persisted artifact rather than the previous worker session. It preserves the verification/review gates before merge."
+	want := "Each stage saves its result under `$AGENTBOX_HOME/orchestrator/<workflow-id>/`. A stage is not complete until that file exists and is non-empty. When work resumes, the controller reads the saved result to build the next stage instructions; it does not depend on the previous worker session. Verification and review still happen before merge."
 	if !strings.Contains(body, want) {
 		t.Fatalf("docs missing exact durable-artifact sentence:\n%s", want)
 	}

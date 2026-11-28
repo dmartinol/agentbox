@@ -14,182 +14,46 @@ subcommands:
 ---
 
 `agentbox skills` installs AgentBox's own usage skills for host agents and
-keeps them current. The skills are embedded in the binary, carry the running
-version in their front matter, and are version-matched so an agent can tell
-whether its instructions are stale. No network access, registry, or package
-manager is involved.
+keeps them current. The skills are embedded in the binary and versioned with
+that binary; installation needs no network access, registry, or package
+manager.
 
 This command is separate from [`agentbox skill`]({{ '/cli-reference/skill/' | relative_url }}),
 which selects host skills and plugin bundles to deliver **into** an agent's
 sandbox. `agentbox skills` documents how to drive AgentBox itself.
 
-Three usage skills and eight harness agent roles are shipped:
+Three usage skills are shipped:
 
 | Skill | Covers |
 | --- | --- |
 | `agentbox-cli` | Starting, inspecting, attaching to, syncing, and deleting runs; project, profile, and policy basics; the blocked-host recovery path. |
-| `agentbox-api` | The local HTTP API at `http://127.0.0.1:8080/api/...` with `curl`, plus a map of the Fleet and Setup surfaces. |
-| `agentbox-orchestrator` | The issue-to-PR orchestrator flow: triage, a selected worker per stage with the agent, model, and effort it actually applied (`not-applicable` for AgentBox workers), a user-owned registry at `~/.agentbox/orchestration.yaml` for global and per-project runtime, worker, profile, model, and effort selection, visible and retained workers, isolated verify and review worktrees detached at the PR head, a stage-aware forge matrix, provenance-marked comments and PRs, a severity-gated finding ledger with delta re-review and a bounded cycle cap, gated merge, and close, with a GitHub tracker adapter. It ships `issue.md`, `pr.md`, `verdict.md`, `state.md`, `plan.md`, `review-task.md`, and `verify-task.md` templates. |
+| `agentbox-api` | The local HTTP API and the Fleet and Setup surfaces in the GUI. |
+| `agentbox-orchestrator` | A planned issue-to-PR workflow with separate workers, verification, independent review, and gated merge. |
 
-The agent roles are one controller plus the orchestrator's stage roles. They
-are rendered into each harness's native agent format from one canonical
-definition:
+The same install also creates eight harness agent roles: the orchestrator
+controller and its stage workers. AgentBox renders each role in the native
+format used by Claude Code, Codex, and OpenCode. Use orchestration when a task
+benefits from a planned workflow with independent checks; individual AgentBox
+runs do not require it. See the detailed stage contract in
+[the bundled orchestrator skill](https://github.com/dmartinol/agentbox/blob/main/internal/skills/agentbox-orchestrator/SKILL.md).
 
-| Role | Stage | Can write | Shell | Covers |
-| --- | --- | --- | --- | --- |
-| `agentbox-orchestrator` | orchestrate | no | yes | Follows the installed `agentbox-orchestrator` skill, dispatches every stage role, owns state, gates, merge, and close, and never performs stage work inline. |
-| `agentbox-triage` | triage | no | no | Tracker-blind disposition from a supplied issue, search, policy, and preflight snapshot: `ready`, `needs-info`, `out-of-scope`, or `blocked`, with evidence, questions, and risks/unresolved assumptions. |
-| `agentbox-planner` | plan | no | yes | Task-spec inputs and a full plan in `.agentbox-stage/plan-<iteration>.md`; returns only `Handoff complete: .agentbox-stage/plan-<iteration>.md.`. |
-| `agentbox-implementer` | implement | yes | yes | Scoped implementation, tests, gates, commit, and risk evidence in `.agentbox-stage/implement-<iteration>.md`; returns only `Handoff complete: .agentbox-stage/implement-<iteration>.md.`. |
-| `agentbox-fixer` | fix | yes | yes | Accepted merge-blocking findings, commit, gates, unresolved items, and blockers in `.agentbox-stage/fix-<iteration>.md`; returns only `Handoff complete: .agentbox-stage/fix-<iteration>.md.`. |
-| `agentbox-verifier` | verify | no | yes | Gate rerun at the pull-request head, recorded in `.agentbox-stage/verify-<iteration>.md`; returns only `Handoff complete: .agentbox-stage/verify-<iteration>.md.`. |
-| `agentbox-reviewer` | review | no | yes | Delta-scoped review from task-spec inputs, including `.agentbox-stage/context/pr-body.md` with its `body_sha256`, written to `.agentbox-stage/review-<iteration>.md`; returns only `Handoff complete: .agentbox-stage/review-<iteration>.md.`. |
-| `agentbox-retro` | retro | no | no | Tracker-blind, post-terminal workflow record review; returns zero or more evidence-backed follow-up issue drafts. |
-
-The five handoff roles take materialized input paths from their task spec, write only their untracked `.agentbox-stage/<stage>-<iteration>.md` handoff, and return only `Handoff complete: <path>.`. Planner, verifier, and reviewer are read-only: Claude omits `Edit` and `Write`, OpenCode denies `edit`, and both retain shell so the role writes its handoff through the shell. Codex cannot enforce read-only mode in an agent file, so its instruction rule for those handoff roles allows only that explicitly named untracked handoff and still forbids tracked repository edits; read-only roles that define no handoff, such as triage, retro, and the orchestrator, render a read-only rule with no file-write exception. Implementer and fixer remain writable. Triage and retro return complete bodies because they are shell-less and tracker-blind.
-The orchestrator controller is installed too, but it is not a stage. It keeps
-a shell and child-agent dispatch and no source-edit tools, so it can run
-tracker and forge commands and launch the stage roles without implementing
-inline. Assign it explicitly: start Claude with
-`claude --agent agentbox-orchestrator`, select the OpenCode primary agent
-`agentbox-orchestrator`, or ask a Codex session to use the
-`agentbox-orchestrator` custom agent. Orca's `worker-start --agent` still takes
-only a runtime ID; the installed skill documents the supported in-session
-assignment path for each Orca-started harness and the Claude limitation.
-Triage and retro have no shell, so they cannot call `gh` or `git`. The fixer
-may push only to the existing pull request branch. A capable host implementer
-or the orchestrator opens the pull request; only the orchestrator writes to
-the tracker, posts verdicts, merges, and closes.
-
-## Launch paths and worker visibility
-{: #skills-orchestrator-launch }
-
-A controller, an Orca worktree, and a stage worker are different objects. An
-Orca worktree is a checkout: creating one starts no agent. The stage worker is
-the agent process launched inside that checkout, and it receives the stage
-spec as its own task. Do not start one agent and then have it launch another
-non-interactive agent for the same stage.
-
-| Path | When to use it | What the user can follow |
-| --- | --- | --- |
-| `orca orchestration worker-start --agent ... --spec-file - --keep-open --json` | Orca worker without a harness profile | the returned worker handle, with `worker-show` and `worker-read` |
-| `orca terminal create --worktree ... --command "codex -p PROFILE -m MODEL" --json` | Orca worker that needs a Codex profile; `worker-start` and `agent launch` have no `--profile` flag | the returned terminal handle, with `orca terminal read` |
-| `claude --agent agentbox-<role>` or `opencode run --agent agentbox-<role>` | direct harness role, no Orca wrapper | the visible session itself |
-| Codex top-level session | Codex custom agents run as subagents and Codex has no top-level `--agent` switch | the parent and the controller subagent separately |
-
-Orca worker starts are visible and retained by default. A headless
-`codex exec` whose only output is redirected to a temporary file is not the
-default worker path. Report the stage, worktree, branch, and worker or
-terminal handle at stage start and completion, and keep worktrees and
-sessions until the stage evidence is captured and the final report is
-delivered. Clean up afterwards unless the user asked to keep them.
-
-Worktree creation is verified from the raw response and by listing the
-worktrees before any retry. A missing field in a display or projection layer
-is ambiguous, not a reason to create a duplicate. Never use
-`--dangerously-bypass-approvals-and-sandbox` or an equivalent; an unsupported
-profile, model, effort, or runtime is a blocker rather than a silent
-substitution.
-
-## Registry-backed orchestration configuration
-{: #skills-orchestrator-registry }
-
-The orchestrator skill resolves runtime and model selections from a
-user-owned registry at `$AGENTBOX_HOME/orchestration.yaml` (default
-`~/.agentbox/orchestration.yaml`). The registry supports global and
-per-project layers, a named default, fixed `coding` and `other` stage groups,
-and per-stage overrides. It never contains credentials; record only
-environment-variable names.
+Install the skills on the host where your coding assistant runs, then restart
+the assistant session:
 
 ```sh
-agentbox orchestrator config show --project "$(git rev-parse --show-toplevel)" \
-  --remote "$(git remote get-url origin 2>/dev/null)" --json
-agentbox orchestrator config validate
+agentbox skills install
+agentbox skills list
 ```
 
-The schema, layer precedence, project matching, prerequisites, and JSON shape
-are documented on the
-[orchestrator configuration page]({{ '/cli-reference/orchestrator/' | relative_url }}).
-The resolved selections and their sources are recorded in the workflow state
-record.
+Example prompts:
 
-When the applicable configuration resolves every required choice, the skill
-shows the settings and prerequisites and waits for approval, unless the prompt
-explicitly says **“use the existing configuration.”** If no configuration
-applies or required choices are missing, it asks for the missing values,
-offers AgentBox profile models discovered with `agentbox profile list --json`
-when that source applies, and saves or updates the completed configuration at
-the selected global or project scope. An unavailable runtime, agent, profile,
-model, or effort is a blocker, never a silent substitution.
+```text
+Use agentbox-orchestrator to configure orchestration for this project. Use AgentBox for every shell-executing development worker. Ask me to choose the available agent profiles and models. Show the effective selections and save them at project scope. Do not start an issue workflow.
 
-A prompt that asks to create or change the configuration — such as “let's
-create the orchestration config for this project” — is handled by the
-skill's configuration-authoring mode, not by a workflow. It interviews for
-the orchestrator and worker selections, the stage-group and per-stage
-differences, and the save scope before writing. A project request is saved
-under a `projects[]` entry with inline overrides; it is never written into
-`global`, `configs[default]`, or a config shared with another project. After
-writing, the skill re-resolves and requires `scope: project` with a
-`project:<name>` source for every answered selection. If
-`agentbox orchestrator` is unknown, stop and install or build the current
-AgentBox binary instead of editing the file without validation.
+Take issue 42 to a merged pull request with the orchestrator flow. Use the existing configuration.
+```
 
-## Layout: one canonical copy plus links
-{: #skills-layout }
-
-Every command manages a single canonical copy of each skill. Complex skills
-ship several files, installed together as siblings:
-
-| Piece | Location |
-| --- | --- |
-| Canonical copy | `~/.agents/skills/<name>/` (or `./.agents/skills/<name>/` with `--local`), containing `SKILL.md` and any shipped templates such as `issue.md`, `pr.md`, `verdict.md`, `state.md`, `plan.md`, `review-task.md`, and `verify-task.md` |
-| Claude link | `~/.claude/skills/<name>` → `../../.agents/skills/<name>` (or `./.claude/skills/<name>` with `--local`) |
-| OpenCode link | `~/.config/opencode/skills/<name>` → `../../../.agents/skills/<name>` (or `./.opencode/skills/<name>` with `--local`) |
-| Manifest | `~/.agents/skills/.agentbox-managed.json` (or `./.agents/skills/.agentbox-managed.json`) |
-| Backups | `~/.agents/.agentbox-skill-backups/<timestamp>/` (or `./.agents/.agentbox-skill-backups/<timestamp>/`); `--dir` installs back up under `<dir>/.agentbox-skill-backups/<timestamp>/` |
-| Codex role | `~/.codex/agents/<role>.toml` |
-| Claude role | `~/.claude/agents/<role>.md` |
-| OpenCode role | `~/.config/opencode/agents/<role>.md` |
-
-Roles are global-only. They are native agent definitions discovered at
-session start, so `--local` and `--dir` report them as skipped and write no
-agent file.
-
-Claude and OpenCode do not read the shared `.agents/skills` root, so they get
-a relative symlink to the canonical copy. **Nothing is ever written into
-`~/.codex/skills`**: Codex scans `~/.agents/skills` directly, so a copy or
-link there would register every skill twice in a Codex session. Selecting
-Codex only enables reporting and the legacy migration described below.
-
-The manifest records, per skill, the version, the canonical `SKILL.md` path,
-the links created, and one entry per managed file with its installed relative
-path, absolute path, and rendered `sha256`. It also carries a `roles` section
-with the path and `sha256` of each harness rendering. The section is additive,
-so a manifest written before roles existed loads with no role records and
-needs no migration. Version 2 manifests use that
-per-file shape; a version 1 manifest is migrated in place on the next
-`install` or `update`, keeping the recorded `SKILL.md` hash so an existing
-install is recognised rather than treated as modified. `update` and `remove`
-only touch paths recorded there, and every forced replacement or removal first
-moves the previous content into the timestamped backup directory at the same
-relative path.
-
-`agentbox-orchestrator` ships `issue.md`, `pr.md`, `verdict.md`, `state.md`,
-`plan.md`, `review-task.md`, and `verify-task.md` from `templates/` in the source tree and
-installs them beside its `SKILL.md`. The other skills remain single-file.
-
-### Relationship to `npx skills`
-{: #skills-npx }
-
-The canonical layout is the shared `.agents/skills` convention that
-[`npx skills`](https://skills.sh) also reads:
-
-- `npx skills list -g` (and `npx skills list` for a `--local` install) lists
-  the AgentBox skills with `Source: untracked` and no parse warnings.
-- Because the skills are untracked, `npx skills update` cannot update them;
-  run `agentbox skills update` after upgrading AgentBox.
-- `npx skills remove` can delete them, and `agentbox skills remove` removes
-  exactly the copies and links the manifest records.
+More reusable prompts are collected in [Example prompts]({{ '/prompts/' | relative_url }}).
 
 ## install
 {: #skills-install }
@@ -233,20 +97,8 @@ refused, and with `--force` it is backed up and the directory is recreated. A
 `--dir` install refuses an unreadable path without touching it.
 
 The same invocation writes the eight agent roles for every selected harness in
-its native format: Codex TOML with `name`, `description`, and
-`developer_instructions`; Claude and OpenCode Markdown frontmatter. A role with
-`write: false` omits `Edit` and `Write` from the Claude `tools` list and denies
-the `edit` action for OpenCode. A role with `shell: false` also omits `Bash`
-from the Claude `tools` list and denies the `shell` action for OpenCode. Codex
-cannot narrow write, shell, or subagent capabilities in an agent file, so the
-rules are rendered as instruction text and the result says so; do not read them
-as enforcement. For Codex, `shell: false` and `write: false` are instruction-only; a Codex agent file cannot narrow sandbox or approval settings, and the supplied packet — the tracker-blind snapshot for triage and retro, with no forge egress — is the enforcement point. The controller role keeps `Agent` in Claude and `subagent` in
-OpenCode; Claude omits `Agent` from stage roles and OpenCode denies
-`subagent` for them. Codex cannot narrow that capability, so a Codex stage
-role retains subagent tools. The controller renders as an OpenCode primary
-agent.
-`--local` and `--dir` report every role as `skipped` because agent roles are
-global-only.
+its native format. `--local` and `--dir` report every role as skipped because
+agent roles are global-only.
 
 On the first `install` or `update`, AgentBox also migrates copies that older
 releases wrote into `~/.codex/skills/agentbox-*`: directories containing

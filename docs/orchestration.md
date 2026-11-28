@@ -79,13 +79,13 @@ resolved selections and requests approval before starting.
 
 ## Follow and resume work
 
-The controller reports the stage, worker handle, worktree, commit, and
-outcome. For AgentBox workers, use Fleet or the CLI to inspect their runs;
-the issue and PR carry the workflow state and evidence.
+The controller reports the current stage, the worker it started, the worktree,
+commit, and outcome. For AgentBox workers, use Fleet or the CLI to inspect
+their runs; the issue and PR carry the workflow record and evidence.
 
 To continue an interrupted issue, use the [resume prompt]({{ '/prompts/' | relative_url }}#coordinate-a-development-workflow).
 
-Durable stage artifacts live under `$AGENTBOX_HOME/orchestrator/<workflow-id>/`; a stage is not complete until its artifact exists and is non-empty, and a resumed flow re-renders the next stage spec from the persisted artifact rather than the previous worker session. It preserves the verification/review gates before merge.
+Each stage saves its result under `$AGENTBOX_HOME/orchestrator/<workflow-id>/`. A stage is not complete until that file exists and is non-empty. When work resumes, the controller reads the saved result to build the next stage instructions; it does not depend on the previous worker session. Verification and review still happen before merge.
 
 ## Detailed reference
 
