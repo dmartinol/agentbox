@@ -40,9 +40,10 @@ The skill collects the required choices and shows the proposed configuration
 before saving. Project scope is an entry in the user-owned registry at
 `$AGENTBOX_HOME/orchestration.yaml`, not a file in the repository.
 
-Confirm that all intended development stages resolve to runtime `agentbox`.
-Orca and direct harness workers are separate execution choices. AgentBox
-workers use a profile/model and do not expose an effort control.
+Confirm that every intended workflow step resolves to the runtime `agentbox`.
+Orca workers and workers that a coding assistant launches itself, outside an
+AgentBox sandbox, are separate execution choices. AgentBox workers use a
+profile and model and do not expose an effort control.
 
 Prepare [the repository environment]({{ '/repository-setup/' | relative_url }})
 before dispatching AgentBox workers. The host also needs GitHub CLI access to

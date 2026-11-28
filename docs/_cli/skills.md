@@ -14,9 +14,10 @@ subcommands:
 ---
 
 `agentbox skills` installs AgentBox's own usage skills for host agents and
-keeps them current. The skills are embedded in the binary and versioned with
-that binary; installation needs no network access, registry, or package
-manager.
+keeps them current. The skills are embedded in the binary, carry the running
+version in their front matter, and are version-matched so an agent can tell
+whether its instructions are stale. No network access, registry, or package
+manager is involved.
 
 This command is separate from [`agentbox skill`]({{ '/cli-reference/skill/' | relative_url }}),
 which selects host skills and plugin bundles to deliver **into** an agent's
@@ -30,11 +31,13 @@ Three usage skills are shipped:
 | `agentbox-api` | The local HTTP API and the Fleet and Setup surfaces in the GUI. |
 | `agentbox-orchestrator` | A planned issue-to-PR workflow with separate workers, verification, independent review, and gated merge. |
 
-The same install also creates eight harness agent roles: the orchestrator
-controller and its stage workers. AgentBox renders each role in the native
-format used by Claude Code, Codex, and OpenCode. Use orchestration when a task
-benefits from a planned workflow with independent checks; individual AgentBox
-runs do not require it. See the detailed stage contract in
+The installation adds eight roles for coding assistants: one orchestrator role
+that coordinates the issue-to-PR workflow, plus seven worker roles for
+individual steps such as triage, planning, implementation, and review. AgentBox
+writes each role in the format used by Claude Code, Codex, and OpenCode. Use
+orchestration when a task benefits from a planned workflow with independent
+checks; individual AgentBox runs do not require it. See the detailed stage
+contract in
 [the bundled orchestrator skill](https://github.com/dmartinol/agentbox/blob/main/internal/skills/agentbox-orchestrator/SKILL.md).
 
 Install the skills on the host where your coding assistant runs, then restart
