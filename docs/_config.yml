@@ -16,6 +16,8 @@ plugins:
 
 exclude:
   - AGENTS.md
+  - mcp-configuration.md
+  - skills-configuration.md
   - IT01-REPORT.md
   - README.md
   - Gemfile

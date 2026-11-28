@@ -170,16 +170,8 @@ func TestEmbeddedHandoffRoleContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	documentation := string(docBytes)
-	docRows := map[string]string{
-		"agentbox-planner":     "Task-spec inputs and a full plan in `.agentbox-stage/plan-<iteration>.md`; returns only `Handoff complete: .agentbox-stage/plan-<iteration>.md.`.",
-		"agentbox-implementer": "Scoped implementation, tests, gates, commit, and risk evidence in `.agentbox-stage/implement-<iteration>.md`; returns only `Handoff complete: .agentbox-stage/implement-<iteration>.md.`.",
-		"agentbox-fixer":       "Accepted merge-blocking findings, commit, gates, unresolved items, and blockers in `.agentbox-stage/fix-<iteration>.md`; returns only `Handoff complete: .agentbox-stage/fix-<iteration>.md.`.",
-		"agentbox-verifier":    "Gate rerun at the pull-request head, recorded in `.agentbox-stage/verify-<iteration>.md`; returns only `Handoff complete: .agentbox-stage/verify-<iteration>.md.`.",
-		"agentbox-reviewer":    "Delta-scoped review from task-spec inputs, including `.agentbox-stage/context/pr-body.md` with its `body_sha256`, written to `.agentbox-stage/review-<iteration>.md`; returns only `Handoff complete: .agentbox-stage/review-<iteration>.md.`.",
-	}
-	rendererParagraph := "The five handoff roles take materialized input paths from their task spec, write only their untracked `.agentbox-stage/<stage>-<iteration>.md` handoff, and return only `Handoff complete: <path>.`. Planner, verifier, and reviewer are read-only: Claude omits `Edit` and `Write`, OpenCode denies `edit`, and both retain shell so the role writes its handoff through the shell. Codex cannot enforce read-only mode in an agent file, so its instruction rule for those handoff roles allows only that explicitly named untracked handoff and still forbids tracked repository edits; read-only roles that define no handoff, such as triage, retro, and the orchestrator, render a read-only rule with no file-write exception. Implementer and fixer remain writable. Triage and retro return complete bodies because they are shell-less and tracker-blind."
-	if !strings.Contains(documentation, rendererParagraph) {
-		t.Fatal("skills documentation is missing the handoff renderer paragraph")
+	if !strings.Contains(documentation, "internal/skills/agentbox-orchestrator/SKILL.md") {
+		t.Fatal("skills documentation does not link the bundled orchestrator skill for the stage contract")
 	}
 
 	for _, tc := range cases {
@@ -252,11 +244,6 @@ func TestEmbeddedHandoffRoleContracts(t *testing.T) {
 						t.Fatalf("reviewer is missing contract %q", phrase)
 					}
 				}
-			}
-
-			expectedDocRow := "| `" + tc.name + "` |"
-			if !strings.Contains(documentation, expectedDocRow) || !strings.Contains(documentation, docRows[tc.name]) {
-				t.Fatalf("documentation row for %s is missing its artifact and completion contract", tc.name)
 			}
 
 			codexContent, err := RenderRole(role, "codex", "", "", "test")

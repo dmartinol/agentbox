@@ -51,7 +51,7 @@ Assign the controller role as described in [Optional orchestration]({{ '/orchest
 
 | Goal | Copy this prompt | Expected result |
 | --- | --- | --- |
-| Configure the sandboxed workflow | Use agentbox-orchestrator to configure orchestration for this project. Use AgentBox for every shell-executing development worker. Ask me to choose available profiles and models, and save at project scope. Do not start a workflow. | Configuration interview, proposed changes, and validated project selections. |
+| Configure the sandboxed workflow | Use agentbox-orchestrator to configure orchestration for this project. Use AgentBox for every shell-executing development worker. Ask me to choose the available agent profiles and models. Show the effective selections and save them at project scope. Do not start an issue workflow. | Configuration interview, proposed changes, and validated project selections. |
 | Inspect selections | Use agentbox-orchestrator to inspect the resolved orchestration configuration for this project. Show which stages use AgentBox sandboxes and where each selection comes from. Do not start a workflow. | Effective selections and their sources. |
 | Run an issue | Take issue 42 to a merged pull request with the orchestrator flow. | Resolved configuration for approval, then the staged issue-to-merge workflow. |
 | Reuse approved configuration | Take issue 42 to a merged pull request with the orchestrator flow. Use the existing configuration. | The same workflow using saved selections without the configuration approval pause. |

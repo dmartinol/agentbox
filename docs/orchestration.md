@@ -34,17 +34,16 @@ AgentBox binary should install the skills and execute their commands.
 
 ## Configure this project
 
-Ask the host assistant:
-
-> Use agentbox-orchestrator to configure orchestration for this project. Use AgentBox for every shell-executing development worker. Ask me to choose the available agent profiles and models. Show the effective selections and save them at project scope. Do not start an issue workflow.
+Ask the host assistant to run the [configuration prompt]({{ '/prompts/' | relative_url }}#coordinate-a-development-workflow).
 
 The skill collects the required choices and shows the proposed configuration
 before saving. Project scope is an entry in the user-owned registry at
 `$AGENTBOX_HOME/orchestration.yaml`, not a file in the repository.
 
-Confirm that all intended development stages resolve to runtime `agentbox`.
-Orca and direct harness workers are separate execution choices. AgentBox
-workers use a profile/model and do not expose an effort control.
+Confirm that every intended workflow step resolves to the runtime `agentbox`.
+Orca workers and workers that a coding assistant launches itself, outside an
+AgentBox sandbox, are separate execution choices. AgentBox workers use a
+profile and model and do not expose an effort control.
 
 Prepare [the repository environment]({{ '/repository-setup/' | relative_url }})
 before dispatching AgentBox workers. The host also needs GitHub CLI access to
@@ -81,13 +80,13 @@ resolved selections and requests approval before starting.
 
 ## Follow and resume work
 
-The controller reports the stage, worker handle, worktree, commit, and
-outcome. For AgentBox workers, use Fleet or the CLI to inspect their runs;
-the issue and PR carry the workflow state and evidence.
+The controller reports the current stage, the worker it started, the worktree,
+commit, and outcome. For AgentBox workers, use Fleet or the CLI to inspect
+their runs; the issue and PR carry the workflow record and evidence.
 
-> Resume the orchestrator run on issue 42. Use the existing configuration.
+To continue an interrupted issue, use the [resume prompt]({{ '/prompts/' | relative_url }}#coordinate-a-development-workflow).
 
-Durable stage artifacts live under `$AGENTBOX_HOME/orchestrator/<workflow-id>/`; a stage is not complete until its artifact exists and is non-empty, and a resumed flow re-renders the next stage spec from the persisted artifact rather than the previous worker session. It preserves the verification/review gates before merge.
+Each stage saves its result under `$AGENTBOX_HOME/orchestrator/<workflow-id>/`. A stage is not complete until that file exists and is non-empty. When work resumes, the controller reads the saved result to build the next stage instructions; it does not depend on the previous worker session. Verification and review still happen before merge.
 
 ## Detailed reference
 

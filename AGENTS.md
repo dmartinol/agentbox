@@ -153,8 +153,9 @@ make race
 
 ## Documentation expectations
 
-- `README.md` is the user-facing project description, installation guide, and
-  usage guide.
+- `README.md` is the user-facing project description and installation guide.
+- `docs/getting-started.md` is the canonical first-run procedure; update it and
+  `README.md` together when that procedure changes.
 - `docs/openshell-architecture.md` explains the OpenShell integration and the
   relationships among images, providers, profiles, policies, and runs.
 - Update documentation in the same change as behavior changes.

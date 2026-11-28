@@ -15,6 +15,10 @@ nav_sections:
     id: start-an-agent
   - title: Review the results
     id: review-the-results
+  - title: Sync the results
+    id: sync-the-results
+  - title: Clean up
+    id: clean-up
   - title: Next steps
     id: next-steps
   - title: Open the web GUI
@@ -127,8 +131,13 @@ Replace `RUN_ID` with the ID printed at startup:
 ```sh
 agentbox agent logs RUN_ID
 agentbox agent diff RUN_ID
-agentbox agent sync RUN_ID
 agentbox agent show RUN_ID --json
+```
+
+## Sync the results
+
+```sh
+agentbox agent sync RUN_ID
 ```
 
 The run details identify the local worktree and branch. Review the synced
@@ -140,6 +149,17 @@ continues the conversation, `agentbox agent sleep RUN_ID` syncs the work and
 stops the sandbox for later, and `agentbox agent finish RUN_ID` ends the run
 while keeping its record and transcript. `agentbox agent stop` is a deprecated
 alias for `sleep`.
+
+## Clean up
+
+After reviewing and integrating the synced work, remove the run:
+
+```sh
+agentbox agent delete RUN_ID
+```
+
+Deleting removes the run's sandbox, isolated worktree and branch, run-owned
+artifacts, run policies, and record.
 
 ## Next steps
 
