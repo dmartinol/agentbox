@@ -21,9 +21,9 @@ Commit `.agentbox/config.yaml` with the repository's extra packages, pinned
 toolchains, image-build verification commands, and exact runtime network hosts.
 Derive requirements from the repository's CI, build scripts, and dependency files.
 
-With the bundled host skills installed, ask your assistant:
-
-> Use agentbox-cli to set up AgentBox for this repository. Derive its tools, verification commands, and required hosts from the repository and CI.
+With the bundled host skills installed, copy the
+[Prepare a project prompt]({{ '/prompts/' | relative_url }}#set-up-and-operate-agentbox)
+into your host assistant.
 
 The assistant derives and authors the manifest from repository and CI
 evidence; AgentBox does not automatically infer the configuration. Inspect the

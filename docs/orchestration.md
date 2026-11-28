@@ -34,9 +34,7 @@ AgentBox binary should install the skills and execute their commands.
 
 ## Configure this project
 
-Ask the host assistant:
-
-> Use agentbox-orchestrator to configure orchestration for this project. Use AgentBox for every shell-executing development worker. Ask me to choose the available agent profiles and models. Show the effective selections and save them at project scope. Do not start an issue workflow.
+Ask the host assistant to run the [configuration prompt]({{ '/prompts/' | relative_url }}#coordinate-a-development-workflow).
 
 The skill collects the required choices and shows the proposed configuration
 before saving. Project scope is an entry in the user-owned registry at
@@ -85,7 +83,7 @@ The controller reports the stage, worker handle, worktree, commit, and
 outcome. For AgentBox workers, use Fleet or the CLI to inspect their runs;
 the issue and PR carry the workflow state and evidence.
 
-> Resume the orchestrator run on issue 42. Use the existing configuration.
+To continue an interrupted issue, use the [resume prompt]({{ '/prompts/' | relative_url }}#coordinate-a-development-workflow).
 
 Durable stage artifacts live under `$AGENTBOX_HOME/orchestrator/<workflow-id>/`; a stage is not complete until its artifact exists and is non-empty, and a resumed flow re-renders the next stage spec from the persisted artifact rather than the previous worker session. It preserves the verification/review gates before merge.
 
