@@ -59,7 +59,7 @@ for the workflow.
 
 ![Repository and CI evidence informs project configuration; AgentBox builds a repository image and network policy, with an explicit add-host flow for surfaced denials.]({{ '/assets/project-configuration.svg' | relative_url }})
 
-## Use it across the development lifecycle
+## Follow the development lifecycle
 
 Choose a configured agent profile and model provider. Use the CLI or web GUI to
 inspect progress, attach, and review diffs. Sync results to the local run
@@ -67,8 +67,6 @@ worktree before integration.
 
 The sandbox uses a repository copy. Sync transfers results back; it does not
 merge them into your main branch.
-
-## Follow the development lifecycle
 
 Direct individual agent runs yourself, or use the optional orchestration skill
 to coordinate triage, planning, implementation, verification, independent
