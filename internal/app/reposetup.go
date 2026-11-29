@@ -206,7 +206,7 @@ func dedupeAgents(agents []string) ([]string, error) {
 }
 
 func (a *App) gitOutput(ctx context.Context, dir string, args ...string) (string, error) {
-	b, err := a.Runner.Output(ctx, "git", append([]string{"-C", dir}, args...)...)
+	b, err := a.git(ctx, dir, args...)
 	if err != nil {
 		return "", err
 	}
