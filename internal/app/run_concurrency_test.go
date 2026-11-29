@@ -140,3 +140,35 @@ func TestSyncSyncSameRunDoesNotMutateWorktreeConcurrently(t *testing.T) {
 		t.Fatalf("serialized Sync calls failed: %v", syncErrors)
 	}
 }
+
+func TestListRefreshDoesNotWaitForBusyRun(t *testing.T) {
+	ctx := context.Background()
+	app, run, _ := createSyncFixture(t)
+	run.Status = StatusStopped
+	run.StatusDetail = "asleep; resume available"
+	run.Asleep = true
+	run.SyncedSandboxFingerprint = hashBytes(nil)
+	if err := app.Store.SaveRun(run); err != nil {
+		t.Fatal(err)
+	}
+
+	release, err := app.acquireRunLock(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+
+	listCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	runs, err := app.ListAndReconcile(listCtx)
+	if err != nil {
+		t.Fatalf("list refresh failed while a run was busy: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("list refresh waited %s for a busy run", elapsed)
+	}
+	if len(runs) != 1 || runs[0].ID != run.ID || runs[0].Status != StatusStopped {
+		t.Fatalf("list refresh = %+v; want the persisted stopped run", runs)
+	}
+}

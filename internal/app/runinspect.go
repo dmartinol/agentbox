@@ -14,7 +14,7 @@ func (a *App) ListAndReconcile(ctx context.Context) ([]Run, error) {
 		return nil, err
 	}
 	for i := range runs {
-		updated, err := a.inspectRun(ctx, runs[i])
+		updated, err := a.inspectRunForList(ctx, runs[i])
 		if err != nil {
 			return nil, err
 		}
@@ -46,6 +46,44 @@ func (a *App) inspectRun(ctx context.Context, r Run) (Run, error) {
 }
 
 func (a *App) inspectRunWithSync(ctx context.Context, r Run, freshSyncProbe bool) (Run, error) {
+	return withRunLockValue(ctx, a, r.ID, func() (Run, error) {
+		return a.inspectRunLocked(ctx, r.ID, freshSyncProbe)
+	})
+}
+
+// inspectRunForList probes one run for the fleet list. It never waits for a
+// concurrent sync or lifecycle operation: a busy run is reported from its
+// persisted record so one long operation cannot stall every list refresh.
+func (a *App) inspectRunForList(ctx context.Context, r Run) (Run, error) {
+	release, acquired, err := a.tryRunLock(r.ID)
+	if err != nil {
+		return Run{}, err
+	}
+	if !acquired {
+		stored, err := a.Store.LoadRun(r.ID)
+		if err != nil {
+			return Run{}, err
+		}
+		stored.SyncState = a.deriveSyncState(ctx, stored, false)
+		return stored, nil
+	}
+	defer release()
+	return a.inspectRunLocked(ctx, r.ID, false)
+}
+
+func (a *App) inspectRunLocked(ctx context.Context, id string, freshSyncProbe bool) (Run, error) {
+	current, err := a.Store.LoadRun(id)
+	if err != nil {
+		return Run{}, err
+	}
+	return a.inspectRunWithSyncLocked(ctx, current, freshSyncProbe)
+}
+
+func (a *App) inspectRunByIDLocked(ctx context.Context, id string) (Run, error) {
+	return a.inspectRunLocked(ctx, id, true)
+}
+
+func (a *App) inspectRunWithSyncLocked(ctx context.Context, r Run, freshSyncProbe bool) (Run, error) {
 	if r.Status == StatusFailed {
 		r.SyncState = SyncStateUnknown
 		return r, nil
@@ -133,21 +171,23 @@ func (a *App) inspectRunWithSync(ctx context.Context, r Run, freshSyncProbe bool
 // GetRun returns one run with its status and sync state recomputed by a fresh
 // sandbox inspect. Explicit detail reads bypass the bounded overview cache.
 func (a *App) GetRun(ctx context.Context, id string) (Run, error) {
-	r, err := a.Store.LoadRun(id)
-	if err != nil {
-		return Run{}, err
-	}
-	return a.inspectRunWithSync(ctx, r, true)
+	return withRunLockValue(ctx, a, id, func() (Run, error) {
+		return a.inspectRunByIDLocked(ctx, id)
+	})
 }
 
-// GetRunWithSyncState returns one stored run with its derived sync state. It
-// deliberately skips the status inspect so callers that just changed lifecycle
-// state, such as Sleep, can report that state without overwriting it.
-func (a *App) GetRunWithSyncState(ctx context.Context, id string) (Run, error) {
+func (a *App) getRunWithSyncStateLocked(ctx context.Context, id string) (Run, error) {
 	r, err := a.Store.LoadRun(id)
 	if err != nil {
 		return Run{}, err
 	}
 	r.SyncState = a.deriveSyncState(ctx, r, true)
 	return r, nil
+}
+
+// GetRunWithSyncState returns one stored run with its derived sync state. It
+// deliberately skips the status inspect so callers that just changed lifecycle
+// state, such as Sleep, can report that state without overwriting it.
+func (a *App) GetRunWithSyncState(ctx context.Context, id string) (Run, error) {
+	return a.getRunWithSyncStateLocked(ctx, id)
 }
