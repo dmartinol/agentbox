@@ -695,9 +695,18 @@ func (a *App) savePolicyEdit(ctx context.Context, r Run, old, next []byte) (Poli
 
 // savePolicyEditLocked applies a policy edit to the current run record. The
 // caller holds the per-run lock, so a concurrent sync or lifecycle write that
-// landed while the policy was being edited is not overwritten.
+// landed while the policy was being edited is not overwritten. The edit is
+// applied only when the on-disk policy still matches the version it was built
+// from, so two overlapping edits cannot drop one another.
 func (a *App) savePolicyEditLocked(ctx context.Context, r Run, old, next []byte) (PolicyEditResult, error) {
 	result := PolicyEditResult{Diff: simpleDiff(old, next)}
+	onDisk, err := os.ReadFile(r.Policy)
+	if err != nil {
+		return result, err
+	}
+	if !bytes.Equal(onDisk, old) {
+		return result, &ValidationError{Message: "the run policy changed while this edit was in progress; reload it and retry the change"}
+	}
 	oldPolicy, err := ParsePolicy(old)
 	if err != nil {
 		return result, err

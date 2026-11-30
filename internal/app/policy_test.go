@@ -266,6 +266,51 @@ func TestSavePolicyEditKeepsConcurrentRunState(t *testing.T) {
 	}
 }
 
+func TestSavePolicyEditRejectsStaleEdit(t *testing.T) {
+	store := Store{Base: t.TempDir()}
+	if err := store.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(store.PolicyDir(), "run-unit123.yaml")
+	old := DefaultPolicy()
+	if err := os.WriteFile(path, old, 0600); err != nil {
+		t.Fatal(err)
+	}
+	run := Run{ID: "run-unit123", Policy: path, Sandbox: "sandbox-unit123", Gateway: "gateway-one"}
+	if err := store.SaveRun(run); err != nil {
+		t.Fatal(err)
+	}
+	app := App{Store: store, Runner: &fakeRunner{}}
+	rule := func(host string) []byte {
+		t.Helper()
+		next, _, err := addHostRule(old, RepoHostRule{Host: host, Port: 443, Binaries: []string{"/usr/bin/codex"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return next
+	}
+
+	first := rule("one.example.test")
+	if _, err := app.savePolicyEdit(context.Background(), run, old, first); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := app.savePolicyEdit(context.Background(), run, old, rule("two.example.test"))
+	if err == nil {
+		t.Fatal("a stale edit was applied over a newer policy")
+	}
+	if !strings.Contains(err.Error(), "changed while this edit was in progress") {
+		t.Fatalf("error = %v, want the stale-edit conflict", err)
+	}
+	got, readErr := os.ReadFile(path)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if string(got) != string(first) {
+		t.Fatalf("stale edit overwrote the newer policy:\n%s", got)
+	}
+}
+
 func TestSavePolicyEditAppliesNetworkChangeAndRollsBackOnFailure(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		t.Run(map[bool]string{false: "apply", true: "rollback"}[fail], func(t *testing.T) {
