@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -23,6 +24,70 @@ func (a *App) failProvisioningRun(ctx context.Context, r Run, err error) (Run, e
 	r.StatusDetail = provisioningUnreachableDetail(fmt.Sprintf("sandbox %s provisioning failed: %s", r.Sandbox, classifiedError))
 	_ = a.Store.SaveRun(r)
 	return r, returnError
+}
+
+// provisionLocked creates the sandbox and materializes the agent files for a
+// run record the caller holds the per-run lock for. Holding it for the whole
+// phase keeps a concurrent inspect from persisting a stale status over a
+// provisioning transition.
+func (a *App) provisionLocked(ctx context.Context, r Run, p Profile, opt StartOptions, selection *MCPSelection, skillSelection *SkillsSelection) (Run, error) {
+	failRun := func(err error) (Run, error) {
+		r.Status = StatusFailed
+		r.StatusDetail = truncateDetail(err.Error())
+		_ = a.Store.SaveRun(r)
+		return r, err
+	}
+	bundle, err := a.MakeBundle(ctx, r)
+	if err != nil {
+		return failRun(err)
+	}
+	config, err := a.PrepareAgent(ctx, r, p, opt.Prompt, selection, skillSelection)
+	if err != nil {
+		return failRun(err)
+	}
+	bootPath := filepath.Join(config, "bootstrap.sh")
+	if err := os.WriteFile(bootPath, []byte(bootstrapScript), 0700); err != nil {
+		return failRun(err)
+	}
+	args := sandboxCreateArgs(r, p, opt.Gateway)
+	if _, err := a.Runner.Output(ctx, "openshell", args...); err != nil {
+		return a.failProvisioningRun(ctx, r, err)
+	}
+	r.Status = StatusCreating
+	r.StatusDetail = "sandbox created; starting agent"
+	r.Synced = false
+	if err := a.Store.SaveRun(r); err != nil {
+		return r, err
+	}
+	if err := a.upload(ctx, r, bundle, "/workspace/source.bundle"); err != nil {
+		return failRun(err)
+	}
+	tarPath := runArtifactPath(a.Store, r.ID, runArtifactConfigTar)
+	if _, err := a.Runner.Output(ctx, "tar", "-C", config, "-cf", tarPath, "."); err != nil {
+		return failRun(err)
+	}
+	if err := a.upload(ctx, r, tarPath, "/workspace/config.tar"); err != nil {
+		return failRun(err)
+	}
+	prep := "set -eu; mkdir -p /workspace/state; tar -xf /workspace/config.tar -C /workspace/state; git clone /workspace/source.bundle /workspace/project; git -C /workspace/project checkout " + shellQuote(r.Branch)
+	if _, err := a.sandboxExec(ctx, r, "/bin/sh", "-c", prep); err != nil {
+		return failRun(err)
+	}
+	if err := a.VerifyEffectivePolicy(ctx, r, p); err != nil {
+		r.Status = StatusFailed
+		r.StatusDetail = "policy check failed: " + err.Error()
+		_ = a.Store.SaveRun(r)
+		return r, err
+	}
+	if _, err := a.sandboxExec(ctx, r, "/bin/sh", "-c", "touch /workspace/ready"); err != nil {
+		return failRun(err)
+	}
+	r.Status = StatusReady
+	updated, err := a.inspectRunLocked(ctx, r.ID, false)
+	if err != nil {
+		return r, err
+	}
+	return updated, nil
 }
 
 func (a *App) provisioningClockDiagnosis(ctx context.Context, err error) (Check, bool) {

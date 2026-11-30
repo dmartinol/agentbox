@@ -382,9 +382,6 @@ func TestDeleteRemovesAllRunArtifactsPoliciesAndRecord(t *testing.T) {
 			t.Fatalf("run artifact still present: %s (%v)", path, err)
 		}
 	}
-	if _, err := os.Stat(app.runLockPath(run.ID)); !os.IsNotExist(err) {
-		t.Fatalf("run lock file still present after delete: %v", err)
-	}
 	for _, path := range []string{policy, pending} {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatalf("run policy still present: %s (%v)", path, err)

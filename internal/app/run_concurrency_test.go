@@ -172,3 +172,40 @@ func TestListRefreshDoesNotWaitForBusyRun(t *testing.T) {
 		t.Fatalf("list refresh = %+v; want the persisted stopped run", runs)
 	}
 }
+
+func TestListRefreshDoesNotSyncBusyPendingRun(t *testing.T) {
+	ctx := context.Background()
+	app, run, _ := createSyncFixture(t)
+	run.Status = StatusCompleted
+	run.StatusDetail = "agent exited; sync pending"
+	run.Synced = false
+	run.Asleep = true
+	run.SyncedSandboxFingerprint = hashBytes(nil)
+	if err := app.Store.SaveRun(run); err != nil {
+		t.Fatal(err)
+	}
+	var syncAttempts atomic.Int32
+	app.Runner = &fakeRunner{output: func(call recordedCommand) ([]byte, error) {
+		if call.name == "git" && len(call.args) > 2 && call.args[2] == "fetch" {
+			syncAttempts.Add(1)
+		}
+		return OSRunner{}.Output(context.Background(), call.name, call.args...)
+	}}
+
+	release, err := app.acquireRunLock(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+
+	start := time.Now()
+	if _, err := app.ListAndReconcile(ctx); err != nil {
+		t.Fatalf("list refresh failed while a run was busy: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("list refresh waited %s for a busy run's reconcile", elapsed)
+	}
+	if got := syncAttempts.Load(); got != 0 {
+		t.Fatalf("list refresh started %d syncs for a busy run", got)
+	}
+}

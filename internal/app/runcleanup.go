@@ -180,7 +180,6 @@ func (a *App) deleteLocked(ctx context.Context, id string, discard bool) error {
 	}
 	cleanupPaths := runArtifactPaths(a.Store, id)
 	cleanupPaths = append(cleanupPaths, retainedPolicyPaths(r)...)
-	cleanupPaths = append(cleanupPaths, a.runLockPath(id))
 	for _, path := range cleanupPaths {
 		if path == "" {
 			continue

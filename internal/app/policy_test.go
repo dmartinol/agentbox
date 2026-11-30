@@ -227,6 +227,45 @@ func TestSavePolicyEditDefersStaticChanges(t *testing.T) {
 	}
 }
 
+func TestSavePolicyEditKeepsConcurrentRunState(t *testing.T) {
+	store := Store{Base: t.TempDir()}
+	if err := store.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(store.PolicyDir(), "run-unit123.yaml")
+	old := DefaultPolicy()
+	if err := os.WriteFile(path, old, 0600); err != nil {
+		t.Fatal(err)
+	}
+	run := Run{ID: "run-unit123", Policy: path, Sandbox: "sandbox-unit123", Gateway: "gateway-one", Status: StatusWorking, StatusDetail: "working"}
+	if err := store.SaveRun(run); err != nil {
+		t.Fatal(err)
+	}
+	next := []byte(strings.Replace(string(old), "    - /tmp\n", "    - /var/tmp\n", 1))
+
+	fresh := run
+	fresh.Status = StatusCompleted
+	fresh.StatusDetail = "finished by user"
+	if err := store.SaveRun(fresh); err != nil {
+		t.Fatal(err)
+	}
+
+	app := App{Store: store, Runner: &fakeRunner{}}
+	if _, err := app.savePolicyEdit(context.Background(), run, old, next); err != nil {
+		t.Fatal(err)
+	}
+	persisted, err := store.LoadRun(run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persisted.Status != StatusCompleted || persisted.StatusDetail != "finished by user" {
+		t.Fatalf("policy edit overwrote run state: got %s/%q, want Completed/finished by user", persisted.Status, persisted.StatusDetail)
+	}
+	if persisted.PendingPolicy == "" {
+		t.Fatal("policy edit did not record the pending policy")
+	}
+}
+
 func TestSavePolicyEditAppliesNetworkChangeAndRollsBackOnFailure(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		t.Run(map[bool]string{false: "apply", true: "rollback"}[fail], func(t *testing.T) {
