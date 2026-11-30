@@ -125,7 +125,13 @@ func removeLeftoverWorktree(r Run) error {
 }
 
 func (a *App) Delete(ctx context.Context, id string, discard bool) error {
-	r, err := a.GetRunWithSyncState(ctx, id)
+	return withRunLock(ctx, a, id, func() error {
+		return a.deleteLocked(ctx, id, discard)
+	})
+}
+
+func (a *App) deleteLocked(ctx context.Context, id string, discard bool) error {
+	r, err := a.getRunWithSyncStateLocked(ctx, id)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("run record %q does not exist; run agentbox agent prune for artifacts: %w", id, err)

@@ -9,7 +9,13 @@ import (
 // Sleep syncs outstanding work and stops the sandbox while keeping the run,
 // worktree, and transcript. It replaces the old terminal Stop.
 func (a *App) Sleep(ctx context.Context, id string, force bool) error {
-	r, err := a.GetRun(ctx, id)
+	return withRunLock(ctx, a, id, func() error {
+		return a.sleepLocked(ctx, id, force)
+	})
+}
+
+func (a *App) sleepLocked(ctx context.Context, id string, force bool) error {
+	r, err := a.inspectRunByIDLocked(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -22,13 +28,13 @@ func (a *App) Sleep(ctx context.Context, id string, force bool) error {
 		if _, err := a.sandboxExec(ctx, r, "tmux", "send-keys", "-t", agentSessionName, "C-c"); err != nil {
 			return err
 		}
-		if err := a.waitForStatus(ctx, id, func(r Run) bool { return r.Status != StatusWorking }); err != nil {
+		if err := a.waitForStatusLocked(ctx, id, func(r Run) bool { return r.Status != StatusWorking }); err != nil {
 			return fmt.Errorf("agent did not stop; the sandbox is still running: %w", err)
 		}
 	default:
 		return fmt.Errorf("run %s is %s; sleep applies to Ready, Working (with --force), or Waiting for input; remove it with `agentbox agent delete --discard %s`", id, r.Status.Label(), id)
 	}
-	if err := a.Sync(ctx, id); err != nil {
+	if err := a.syncLocked(ctx, id); err != nil {
 		return fmt.Errorf("sync before sleep failed; the sandbox is still running: %w", err)
 	}
 	r, err = a.Store.LoadRun(id)
@@ -53,7 +59,13 @@ func (a *App) Stop(ctx context.Context, id string) error {
 // Resume starts a stopped sandbox or relaunches an exited agent in the same
 // sandbox and worktree. It never discards the run or the transcript.
 func (a *App) Resume(ctx context.Context, id string) error {
-	r, err := a.GetRun(ctx, id)
+	return withRunLock(ctx, a, id, func() error {
+		return a.resumeLocked(ctx, id)
+	})
+}
+
+func (a *App) resumeLocked(ctx context.Context, id string) error {
+	r, err := a.inspectRunByIDLocked(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -77,7 +89,7 @@ func (a *App) Resume(ctx context.Context, id string) error {
 			}
 			return err
 		}
-		if err := a.waitForStatus(ctx, id, func(r Run) bool {
+		if err := a.waitForStatusLocked(ctx, id, func(r Run) bool {
 			return !r.Exited && (r.Status == StatusWorking || r.Status == StatusWaiting || r.Status == StatusReady)
 		}); err != nil {
 			return fmt.Errorf("sandbox started, but the agent did not resume: %w", err)
@@ -100,7 +112,7 @@ func (a *App) Resume(ctx context.Context, id string) error {
 		// Pending work, including a side branch or detached checkout, is
 		// resolved first. Sync itself refuses to overwrite host edits, and a
 		// refusal leaves the run resumable.
-		if err := a.Sync(ctx, id); err != nil {
+		if err := a.syncLocked(ctx, id); err != nil {
 			return fmt.Errorf("sync before resume failed; the run stays resumable: %w", err)
 		}
 	}
@@ -108,7 +120,7 @@ func (a *App) Resume(ctx context.Context, id string) error {
 	if _, err := a.sandboxExec(ctx, r, "/bin/sh", "-c", launch); err != nil {
 		return err
 	}
-	if err := a.waitForStatus(ctx, id, func(r Run) bool {
+	if err := a.waitForStatusLocked(ctx, id, func(r Run) bool {
 		return !r.Exited && (r.Status == StatusWorking || r.Status == StatusWaiting || r.Status == StatusReady)
 	}); err != nil {
 		return fmt.Errorf("agent did not resume: %w", err)
@@ -129,13 +141,19 @@ func (a *App) requireResumeEntry(ctx context.Context, r Run) error {
 // Finish ends a running run deliberately: it syncs outstanding work, marks the
 // run Completed, and keeps the record, worktree, and transcript until delete.
 func (a *App) Finish(ctx context.Context, id string) error {
-	r, err := a.GetRun(ctx, id)
+	return withRunLock(ctx, a, id, func() error {
+		return a.finishLocked(ctx, id)
+	})
+}
+
+func (a *App) finishLocked(ctx context.Context, id string) error {
+	r, err := a.inspectRunByIDLocked(ctx, id)
 	if err != nil {
 		return err
 	}
 	switch r.Status {
 	case StatusReady, StatusWaiting:
-		if err := a.Sync(ctx, id); err != nil {
+		if err := a.syncLocked(ctx, id); err != nil {
 			return fmt.Errorf("sync before finish failed; the run was not finished: %w", err)
 		}
 		if _, err := a.sandboxExec(ctx, r, "/bin/sh", "-c", captureAgentScreen+"; touch /workspace/finished; tmux kill-session -t agent 2>/dev/null || true"); err != nil {
@@ -168,10 +186,10 @@ const lifecycleStatusWait = 30 * time.Second
 
 // waitForStatus polls the derived status until done reports true. Lifecycle
 // gates use it instead of sleeping for a fixed time.
-func (a *App) waitForStatus(ctx context.Context, id string, done func(Run) bool) error {
+func (a *App) waitForStatusLocked(ctx context.Context, id string, done func(Run) bool) error {
 	deadline := time.Now().Add(lifecycleStatusWait)
 	for {
-		r, err := a.GetRun(ctx, id)
+		r, err := a.inspectRunByIDLocked(ctx, id)
 		if err != nil {
 			return err
 		}

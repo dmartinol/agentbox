@@ -14,7 +14,7 @@ func (a *App) ListAndReconcile(ctx context.Context) ([]Run, error) {
 		return nil, err
 	}
 	for i := range runs {
-		updated, err := a.inspectRun(ctx, runs[i])
+		updated, probed, err := a.inspectRunForRead(ctx, runs[i].ID, false)
 		if err != nil {
 			return nil, err
 		}
@@ -22,7 +22,9 @@ func (a *App) ListAndReconcile(ctx context.Context) ([]Run, error) {
 		if updated.Status == StatusReady && updated.Exited && updated.SyncState == SyncStateNeedsSync {
 			needsSync = true
 		}
-		if needsSync {
+		// A busy run already owns its reconcile; waiting for its lock here
+		// would stall the whole overview.
+		if needsSync && probed {
 			// Reconcile retries an observed exit on every read. A failed sync
 			// stays visible through the derived sync state instead of being
 			// swallowed or reported as up to date.
@@ -46,6 +48,46 @@ func (a *App) inspectRun(ctx context.Context, r Run) (Run, error) {
 }
 
 func (a *App) inspectRunWithSync(ctx context.Context, r Run, freshSyncProbe bool) (Run, error) {
+	return withRunLockValue(ctx, a, r.ID, func() (Run, error) {
+		return a.inspectRunLocked(ctx, r.ID, freshSyncProbe)
+	})
+}
+
+// inspectRunForRead probes one run for a list or detail read. It never waits
+// for a concurrent sync, provision, or lifecycle operation: when another
+// operation owns the run, the persisted record and its derived sync state are
+// reported instead. The bool reports whether the probe actually ran.
+func (a *App) inspectRunForRead(ctx context.Context, id string, freshSyncProbe bool) (Run, bool, error) {
+	release, acquired, err := a.tryRunLock(id)
+	if err != nil {
+		return Run{}, false, err
+	}
+	if !acquired {
+		stored, err := a.Store.LoadRun(id)
+		if err != nil {
+			return Run{}, false, err
+		}
+		stored.SyncState = a.deriveSyncState(ctx, stored, freshSyncProbe)
+		return stored, false, nil
+	}
+	defer release()
+	updated, err := a.inspectRunLocked(ctx, id, freshSyncProbe)
+	return updated, true, err
+}
+
+func (a *App) inspectRunLocked(ctx context.Context, id string, freshSyncProbe bool) (Run, error) {
+	current, err := a.Store.LoadRun(id)
+	if err != nil {
+		return Run{}, err
+	}
+	return a.inspectRunWithSyncLocked(ctx, current, freshSyncProbe)
+}
+
+func (a *App) inspectRunByIDLocked(ctx context.Context, id string) (Run, error) {
+	return a.inspectRunLocked(ctx, id, true)
+}
+
+func (a *App) inspectRunWithSyncLocked(ctx context.Context, r Run, freshSyncProbe bool) (Run, error) {
 	if r.Status == StatusFailed {
 		r.SyncState = SyncStateUnknown
 		return r, nil
@@ -131,23 +173,26 @@ func (a *App) inspectRunWithSync(ctx context.Context, r Run, freshSyncProbe bool
 }
 
 // GetRun returns one run with its status and sync state recomputed by a fresh
-// sandbox inspect. Explicit detail reads bypass the bounded overview cache.
+// sandbox inspect. Explicit detail reads bypass the bounded overview cache, and
+// a run owned by another operation is reported from its persisted record
+// instead of blocking the detail view.
 func (a *App) GetRun(ctx context.Context, id string) (Run, error) {
-	r, err := a.Store.LoadRun(id)
-	if err != nil {
-		return Run{}, err
-	}
-	return a.inspectRunWithSync(ctx, r, true)
+	r, _, err := a.inspectRunForRead(ctx, id, true)
+	return r, err
 }
 
-// GetRunWithSyncState returns one stored run with its derived sync state. It
-// deliberately skips the status inspect so callers that just changed lifecycle
-// state, such as Sleep, can report that state without overwriting it.
-func (a *App) GetRunWithSyncState(ctx context.Context, id string) (Run, error) {
+func (a *App) getRunWithSyncStateLocked(ctx context.Context, id string) (Run, error) {
 	r, err := a.Store.LoadRun(id)
 	if err != nil {
 		return Run{}, err
 	}
 	r.SyncState = a.deriveSyncState(ctx, r, true)
 	return r, nil
+}
+
+// GetRunWithSyncState returns one stored run with its derived sync state. It
+// deliberately skips the status inspect so callers that just changed lifecycle
+// state, such as Sleep, can report that state without overwriting it.
+func (a *App) GetRunWithSyncState(ctx context.Context, id string) (Run, error) {
+	return a.getRunWithSyncStateLocked(ctx, id)
 }

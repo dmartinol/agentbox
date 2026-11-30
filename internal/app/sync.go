@@ -124,7 +124,13 @@ func sandboxAlreadySynced(r Run, hostFingerprint string, snapshot syncSnapshot) 
 		snapshot.Fingerprint() == r.SyncedSandboxFingerprint
 }
 
-func (a *App) Sync(ctx context.Context, id string) (err error) {
+func (a *App) Sync(ctx context.Context, id string) error {
+	return withRunLock(ctx, a, id, func() error {
+		return a.syncLocked(ctx, id)
+	})
+}
+
+func (a *App) syncLocked(ctx context.Context, id string) (err error) {
 	r, err := a.Store.LoadRun(id)
 	if err != nil {
 		return err
@@ -271,14 +277,16 @@ type SyncResult struct {
 }
 
 func (a *App) SyncWithResult(ctx context.Context, id string) (SyncResult, error) {
-	if err := a.Sync(ctx, id); err != nil {
-		return SyncResult{}, err
-	}
-	r, err := a.Store.LoadRun(id)
-	if err != nil {
-		return SyncResult{}, err
-	}
-	return SyncResult{Worktree: r.Worktree}, nil
+	return withRunLockValue(ctx, a, id, func() (SyncResult, error) {
+		if err := a.syncLocked(ctx, id); err != nil {
+			return SyncResult{}, err
+		}
+		r, err := a.Store.LoadRun(id)
+		if err != nil {
+			return SyncResult{}, err
+		}
+		return SyncResult{Worktree: r.Worktree}, nil
+	})
 }
 
 func validateTar(path string) error {

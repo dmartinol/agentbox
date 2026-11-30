@@ -110,20 +110,26 @@ func (a *App) ApplyDenial(ctx context.Context, runID string, request DenialReque
 		}
 	}
 	result.RuntimeHost = runtimeHost
-	replaced := false
-	for i := range run.RuntimeHosts {
-		existing := &run.RuntimeHosts[i]
-		if strings.EqualFold(existing.Host, runtimeHost.Host) && existing.Port == runtimeHost.Port && existing.Binary == runtimeHost.Binary {
-			existing.Source = runtimeHost.Source
-			existing.Rule = ruleName
-			replaced = true
-			break
+	if err := withRunLock(ctx, a, run.ID, func() error {
+		current, err := a.Store.LoadRun(run.ID)
+		if err != nil {
+			return err
 		}
-	}
-	if !replaced {
-		run.RuntimeHosts = append(run.RuntimeHosts, runtimeHost)
-	}
-	if err := a.Store.SaveRun(run); err != nil {
+		replaced := false
+		for i := range current.RuntimeHosts {
+			existing := &current.RuntimeHosts[i]
+			if strings.EqualFold(existing.Host, runtimeHost.Host) && existing.Port == runtimeHost.Port && existing.Binary == runtimeHost.Binary {
+				existing.Source = runtimeHost.Source
+				existing.Rule = ruleName
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			current.RuntimeHosts = append(current.RuntimeHosts, runtimeHost)
+		}
+		return a.Store.SaveRun(current)
+	}); err != nil {
 		return result, err
 	}
 	if persistErr != nil {

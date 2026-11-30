@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -622,6 +623,61 @@ func TestStartWithRepositoryImageComposesRunPolicy(t *testing.T) {
 	}
 	if policy.Landlock.Compatibility != "hard_requirement" {
 		t.Fatalf("hard requirement = %q", policy.Landlock.Compatibility)
+	}
+}
+
+func TestStartHoldsRunLockWhileProvisioning(t *testing.T) {
+	f := newRunImageFixture(t, runRepoManifest)
+	f.writeFragment(t)
+	app, _ := f.app(t, f.baseRecord("0.169.0"), f.repoRecord(t, f.baseRef, "0.169.0", f.digest()))
+	if err := os.MkdirAll(f.store.PolicyDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	profile := f.profile()
+	if err := os.WriteFile(profile.Policy, testPolicyBytes(t, nil), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Store.SaveProfile(profile); err != nil {
+		t.Fatal(err)
+	}
+	useWorktree := false
+	if err := app.Store.SaveProject(Project{Version: 1, Name: "checkout", Root: f.root, Worktree: &useWorktree}); err != nil {
+		t.Fatal(err)
+	}
+	runner := app.Runner.(*fakeRunner)
+	base := runner.output
+	var freeWhileProvisioning atomic.Bool
+	runner.output = func(call recordedCommand) ([]byte, error) {
+		if call.name == "git" {
+			switch {
+			case commandHasArg(call, "bundle"):
+				if runs, err := app.Store.ListRuns(); err == nil && len(runs) == 1 {
+					release, acquired, err := app.tryRunLock(runs[0].ID)
+					if err == nil && acquired {
+						freeWhileProvisioning.Store(true)
+						release()
+					}
+				}
+				return nil, errTestStopStart
+			case commandHasArg(call, "--show-toplevel"):
+				return []byte(f.root), nil
+			case commandHasArg(call, "symbolic-ref"):
+				return []byte("main"), nil
+			case commandHasArg(call, "rev-parse"):
+				return []byte("abc123"), nil
+			case commandHasArg(call, "status"), commandHasArg(call, "ls-files"), commandHasArg(call, "diff"):
+				return nil, nil
+			}
+		}
+		return base(call)
+	}
+
+	_, err := app.Start(context.Background(), StartOptions{Profile: profile.Name, Project: "checkout", Gateway: "openshell"})
+	if !errors.Is(err, errTestStopStart) {
+		t.Fatalf("start error = %v, want the deliberate bundle failure", err)
+	}
+	if freeWhileProvisioning.Load() {
+		t.Fatal("Start let another operation take the run lock during provisioning")
 	}
 }
 
